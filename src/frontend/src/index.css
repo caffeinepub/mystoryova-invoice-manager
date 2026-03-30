@@ -1,0 +1,100 @@
+@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --radius: 0.625rem;
+    /* Deep navy + gold dark theme */
+    --background: 0.108 0.031 247;
+    --foreground: 0.932 0.016 237;
+    --card: 0.179 0.052 242;
+    --card-foreground: 0.932 0.016 237;
+    --popover: 0.179 0.052 242;
+    --popover-foreground: 0.932 0.016 237;
+    --primary: 0.726 0.153 82;
+    --primary-foreground: 0.108 0.031 247;
+    --secondary: 0.149 0.042 245;
+    --secondary-foreground: 0.932 0.016 237;
+    --muted: 0.228 0.054 240;
+    --muted-foreground: 0.671 0.038 233;
+    --accent: 0.228 0.054 240;
+    --accent-foreground: 0.932 0.016 237;
+    --destructive: 0.577 0.245 27.325;
+    --destructive-foreground: 0.985 0 0;
+    --border: 0.228 0.054 240;
+    --input: 0.228 0.054 240;
+    --ring: 0.726 0.153 82;
+    --success: 0.742 0.169 143;
+    --warning: 0.829 0.167 84;
+    --chart-1: 0.726 0.153 82;
+    --chart-2: 0.742 0.169 143;
+    --chart-3: 0.671 0.038 233;
+    --chart-4: 0.829 0.167 84;
+    --chart-5: 0.577 0.245 27.325;
+    --sidebar: 0.119 0.036 246;
+    --sidebar-foreground: 0.932 0.016 237;
+    --sidebar-primary: 0.726 0.153 82;
+    --sidebar-primary-foreground: 0.108 0.031 247;
+    --sidebar-accent: 0.228 0.054 240;
+    --sidebar-accent-foreground: 0.932 0.016 237;
+    --sidebar-border: 0.228 0.054 240;
+    --sidebar-ring: 0.726 0.153 82;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+}
+
+@layer utilities {
+  .gold-gradient {
+    background: linear-gradient(
+      135deg,
+      oklch(0.726 0.153 82),
+      oklch(0.695 0.138 78)
+    );
+  }
+
+  .nav-active {
+    background: oklch(0.228 0.054 240);
+    color: oklch(0.726 0.153 82);
+    border-left: 3px solid oklch(0.726 0.153 82);
+  }
+
+  .invoice-card {
+    background: oklch(0.179 0.052 242);
+    border: 1px solid oklch(0.228 0.054 240);
+  }
+}
+
+@media print {
+  body {
+    background: white !important;
+    color: black !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .invoice-print-container {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+}
