@@ -15,9 +15,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  BookOpen,
+  Bookmark,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -56,6 +59,45 @@ type LineItem = {
   pricePerUnit: string;
 };
 
+type SavedProduct = {
+  id: string;
+  name: string;
+  variant: string;
+  edition: string;
+  pricePerUnit: string;
+};
+
+const SAVED_PRODUCTS_KEY = "mystoryova_saved_products";
+
+function getSavedProducts(): SavedProduct[] {
+  try {
+    const raw = localStorage.getItem(SAVED_PRODUCTS_KEY);
+    if (raw) return JSON.parse(raw) as SavedProduct[];
+  } catch {}
+  return [];
+}
+
+function saveProduct(p: SavedProduct): void {
+  const products = getSavedProducts();
+  const existingIndex = products.findIndex(
+    (sp) =>
+      sp.name === p.name &&
+      sp.variant === p.variant &&
+      sp.edition === p.edition,
+  );
+  if (existingIndex >= 0) {
+    products[existingIndex] = p;
+  } else {
+    products.push(p);
+  }
+  localStorage.setItem(SAVED_PRODUCTS_KEY, JSON.stringify(products));
+}
+
+function deleteProduct(id: string): void {
+  const products = getSavedProducts().filter((p) => p.id !== id);
+  localStorage.setItem(SAVED_PRODUCTS_KEY, JSON.stringify(products));
+}
+
 type FormData = {
   customerName: string;
   customerEmail: string;
@@ -71,6 +113,9 @@ type FormData = {
   sameAsBilling: boolean;
   invoiceDate: string;
   orderId: string;
+  gstEnabled: boolean;
+  gstRate: string;
+  currency: string;
 };
 
 const defaultForm: FormData = {
@@ -88,6 +133,9 @@ const defaultForm: FormData = {
   sameAsBilling: true,
   invoiceDate: new Date().toISOString().split("T")[0],
   orderId: "",
+  gstEnabled: false,
+  gstRate: "18",
+  currency: "INR",
 };
 
 const defaultItem = (): LineItem => ({
@@ -99,13 +147,16 @@ const defaultItem = (): LineItem => ({
   pricePerUnit: "",
 });
 
-// Encode extra fields (addresses, date, paymentId) into a single string
+// Encode extra fields (addresses, date, paymentId, gst, currency) into a single string
 function encodePaymentId(
   paymentId: string,
   billTo: string,
   shipTo: string,
   invoiceDate: string,
   orderId: string,
+  gstEnabled: boolean,
+  gstRateVal: number,
+  currency: string,
 ): string {
   return JSON.stringify({
     __addr: 1,
@@ -114,6 +165,8 @@ function encodePaymentId(
     shipTo,
     date: invoiceDate,
     orderId,
+    gst: gstEnabled ? gstRateVal : 0,
+    curr: currency,
   });
 }
 
@@ -123,6 +176,8 @@ function decodePaymentId(raw: string): {
   shipTo: string;
   invoiceDate: string;
   orderId: string;
+  gstRate: number;
+  currency: string;
 } {
   try {
     const parsed = JSON.parse(raw);
@@ -133,6 +188,8 @@ function decodePaymentId(raw: string): {
         shipTo: parsed.shipTo || "",
         invoiceDate: parsed.date || "",
         orderId: parsed.orderId || "",
+        gstRate: typeof parsed.gst === "number" ? parsed.gst : 0,
+        currency: typeof parsed.curr === "string" ? parsed.curr : "INR",
       };
     }
   } catch {
@@ -144,6 +201,8 @@ function decodePaymentId(raw: string): {
     shipTo: "",
     invoiceDate: "",
     orderId: "",
+    gstRate: 0,
+    currency: "INR",
   };
 }
 
@@ -161,6 +220,10 @@ export default function InvoiceFormPage() {
   const [items, setItems] = useState<LineItem[]>([defaultItem()]);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [savedProductsDialogOpen, setSavedProductsDialogOpen] = useState(false);
+  const [savedProducts, setSavedProducts] = useState<SavedProduct[]>(() =>
+    getSavedProducts(),
+  );
   const [isSaving, setIsSaving] = useState(false);
 
   const { data: nextNumber } = useNextInvoiceNumber();
@@ -180,6 +243,12 @@ export default function InvoiceFormPage() {
         decoded.invoiceDate || editInvoice.createdAt.split("T")[0];
       const sameAsBilling =
         !decoded.shipTo || decoded.billTo === decoded.shipTo;
+      const gstFromDecoded =
+        decoded.gstRate > 0
+          ? decoded.gstRate
+          : editInvoice.gstRate > 0
+            ? editInvoice.gstRate
+            : 0;
       setForm({
         customerName: editInvoice.customerName,
         customerEmail: editInvoice.customerEmail,
@@ -197,6 +266,9 @@ export default function InvoiceFormPage() {
         sameAsBilling,
         invoiceDate,
         orderId: decoded.orderId,
+        gstEnabled: gstFromDecoded > 0,
+        gstRate: gstFromDecoded > 0 ? gstFromDecoded.toString() : "18",
+        currency: decoded.currency || "INR",
       });
       if (editInvoice.items && editInvoice.items.length > 0) {
         setItems(
@@ -239,13 +311,19 @@ export default function InvoiceFormPage() {
         const decoded = decodePaymentId(source.paymentId);
         const sameAsBilling =
           !decoded.shipTo || decoded.billTo === decoded.shipTo;
+        const gstFromDecoded =
+          decoded.gstRate > 0
+            ? decoded.gstRate
+            : source.gstRate > 0
+              ? source.gstRate
+              : 0;
         setForm({
           customerName: source.customerName,
           customerEmail: source.customerEmail,
           customerPhone: source.customerPhone,
-          paymentStatus: "Pending",
+          paymentStatus: source.paymentStatus,
           paymentMethod: source.paymentMethod,
-          paymentId: "",
+          paymentId: decoded.paymentId,
           discountType: source.discountType || "flat",
           discountValue: source.discountValue
             ? source.discountValue.toString()
@@ -256,6 +334,9 @@ export default function InvoiceFormPage() {
           sameAsBilling,
           invoiceDate: new Date().toISOString().split("T")[0],
           orderId: decoded.orderId,
+          gstEnabled: gstFromDecoded > 0,
+          gstRate: gstFromDecoded > 0 ? gstFromDecoded.toString() : "18",
+          currency: decoded.currency || "INR",
         });
         if (source.items && source.items.length > 0) {
           setItems(
@@ -291,6 +372,7 @@ export default function InvoiceFormPage() {
   // Calculations
   const discountValue = Number.parseFloat(form.discountValue) || 0;
   const shippingAmount = Number.parseFloat(form.shippingAmount) || 0;
+  const gstRateNum = form.gstEnabled ? Number.parseFloat(form.gstRate) || 0 : 0;
 
   const subtotal = items.reduce((sum, item) => {
     const qty = Number.parseFloat(item.quantity) || 0;
@@ -303,10 +385,16 @@ export default function InvoiceFormPage() {
       ? subtotal * (discountValue / 100)
       : Math.min(discountValue, subtotal);
 
-  const grandTotal = subtotal - discountAmount + shippingAmount;
+  const taxableBase = subtotal - discountAmount + shippingAmount;
+  const gstAmount = form.gstEnabled ? taxableBase * (gstRateNum / 100) : 0;
+  const cgstAmount = gstAmount / 2;
+  const sgstAmount = gstAmount / 2;
+  const grandTotal = taxableBase + gstAmount;
 
   const formatCurrency = (n: number) =>
-    `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    form.currency === "USD"
+      ? `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const update = (field: keyof FormData, value: string | boolean) =>
     setForm((prev) => {
@@ -337,6 +425,41 @@ export default function InvoiceFormPage() {
     setItems((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const handleSaveProduct = (item: LineItem) => {
+    if (!item.name.trim()) {
+      toast.error("Product name is required to save");
+      return;
+    }
+    const product: SavedProduct = {
+      id: `${Date.now()}-${Math.random()}`,
+      name: item.name,
+      variant: item.variant,
+      edition: item.edition,
+      pricePerUnit: item.pricePerUnit,
+    };
+    saveProduct(product);
+    setSavedProducts(getSavedProducts());
+    toast.success("Product saved to library");
+  };
+
+  const handleDeleteSavedProduct = (id: string) => {
+    deleteProduct(id);
+    setSavedProducts(getSavedProducts());
+  };
+
+  const handleUseProduct = (product: SavedProduct) => {
+    const newItem: LineItem = {
+      ...defaultItem(),
+      name: product.name,
+      variant: product.variant,
+      edition: product.edition,
+      pricePerUnit: product.pricePerUnit,
+    };
+    setItems((prev) => [...prev, newItem]);
+    setSavedProductsDialogOpen(false);
+    toast.success(`"${product.name}" added to items`);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actor || isFetching) {
@@ -345,12 +468,18 @@ export default function InvoiceFormPage() {
     }
     setIsSaving(true);
     try {
+      const gstRateForSave = form.gstEnabled
+        ? Number.parseFloat(form.gstRate) || 0
+        : 0;
       const encodedPaymentId = encodePaymentId(
         form.paymentId,
         form.billToAddress,
         form.sameAsBilling ? form.billToAddress : form.shipToAddress,
         form.invoiceDate,
         form.orderId,
+        form.gstEnabled,
+        gstRateForSave,
+        form.currency || "INR",
       );
 
       const invoice: Invoice = {
@@ -379,13 +508,13 @@ export default function InvoiceFormPage() {
         discountType: form.discountType,
         discountValue,
         discountAmount,
-        gstRate: 0,
+        gstRate: gstRateForSave,
         isInterState: false,
         subtotal,
         taxableAmount: grandTotal,
         cgst: shippingAmount,
-        sgst: 0,
-        igst: 0,
+        sgst: form.gstEnabled ? sgstAmount : 0,
+        igst: form.gstEnabled ? cgstAmount : 0,
         grandTotal,
         paymentStatus: form.paymentStatus,
         paymentMethod: form.paymentMethod,
@@ -399,7 +528,7 @@ export default function InvoiceFormPage() {
       } else {
         const created = await createInvoice.mutateAsync(invoice);
         toast.success(`Invoice ${invoiceNumber} created successfully`);
-        navigate({ to: `/invoices/${created.id}` });
+        navigate({ to: `/invoices/${created.id.toString()}` });
       }
     } catch {
       toast.error("Failed to save invoice. Please try again.");
@@ -432,7 +561,7 @@ export default function InvoiceFormPage() {
         >
           <div className="flex items-center gap-3">
             <img
-              src="/assets/generated/mystoryova-logo-transparent.dim_400x160.png"
+              src="/assets/generated/mystoryova-logo-transparent-transparent.dim_400x160.png"
               alt="Mystoryova"
               className="h-10 w-auto"
             />
@@ -643,6 +772,130 @@ export default function InvoiceFormPage() {
                       style={inputStyle}
                     />
                   </div>
+
+                  {/* Currency Toggle */}
+                  <div className="col-span-2">
+                    <div
+                      className="rounded-lg p-4"
+                      style={{
+                        background: "oklch(0.149 0.042 245)",
+                        border: "1px solid oklch(0.228 0.054 240)",
+                      }}
+                    >
+                      <div className="flex items-center justify-between">
+                        <Label style={{ color: "oklch(0.932 0.016 237)" }}>
+                          Currency
+                        </Label>
+                        <div
+                          className="flex rounded-lg overflow-hidden"
+                          style={{ border: "1px solid oklch(0.228 0.054 240)" }}
+                        >
+                          <button
+                            type="button"
+                            data-ocid="currency.toggle"
+                            onClick={() => update("currency", "INR")}
+                            className="px-4 py-2 text-sm font-semibold transition-all"
+                            style={
+                              form.currency !== "USD"
+                                ? {
+                                    background: "oklch(0.726 0.153 82)",
+                                    color: "oklch(0.108 0.031 247)",
+                                  }
+                                : {
+                                    background: "transparent",
+                                    color: "oklch(0.671 0.038 233)",
+                                  }
+                            }
+                          >
+                            ₹ INR
+                          </button>
+                          <button
+                            type="button"
+                            data-ocid="currency.toggle"
+                            onClick={() => update("currency", "USD")}
+                            className="px-4 py-2 text-sm font-semibold transition-all"
+                            style={
+                              form.currency === "USD"
+                                ? {
+                                    background: "oklch(0.726 0.153 82)",
+                                    color: "oklch(0.108 0.031 247)",
+                                  }
+                                : {
+                                    background: "transparent",
+                                    color: "oklch(0.671 0.038 233)",
+                                  }
+                            }
+                          >
+                            $ USD
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* GST Toggle */}
+                  <div className="col-span-2">
+                    <div
+                      className="rounded-lg p-4"
+                      style={{
+                        background: "oklch(0.149 0.042 245)",
+                        border: "1px solid oklch(0.228 0.054 240)",
+                      }}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <Switch
+                            data-ocid="gst.toggle"
+                            id="gst-toggle"
+                            checked={form.gstEnabled}
+                            onCheckedChange={(checked) =>
+                              update("gstEnabled", checked)
+                            }
+                          />
+                          <div>
+                            <Label
+                              htmlFor="gst-toggle"
+                              className="cursor-pointer"
+                              style={{ color: "oklch(0.932 0.016 237)" }}
+                            >
+                              Enable GST
+                            </Label>
+                            <span
+                              className="ml-2 text-xs"
+                              style={{ color: "oklch(0.671 0.038 233)" }}
+                            >
+                              (for future use)
+                            </span>
+                          </div>
+                        </div>
+                        {form.gstEnabled && (
+                          <div className="flex items-center gap-2">
+                            <Label
+                              style={{
+                                color: "oklch(0.671 0.038 233)",
+                                fontSize: "0.8rem",
+                              }}
+                            >
+                              GST Rate (%)
+                            </Label>
+                            <Input
+                              data-ocid="gst.input"
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="0.01"
+                              value={form.gstRate}
+                              onChange={(e) =>
+                                update("gstRate", e.target.value)
+                              }
+                              className="w-24 text-right"
+                              style={inputStyle}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </motion.div>
 
@@ -673,7 +926,7 @@ export default function InvoiceFormPage() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label style={labelStyle}>Email Address *</Label>
+                    <Label style={labelStyle}>Customer Email</Label>
                     <Input
                       data-ocid="form.input"
                       type="email"
@@ -681,11 +934,10 @@ export default function InvoiceFormPage() {
                       onChange={(e) => update("customerEmail", e.target.value)}
                       placeholder="priya@example.com"
                       style={inputStyle}
-                      required
                     />
                   </div>
                   <div className="space-y-2 col-span-2">
-                    <Label style={labelStyle}>Phone Number</Label>
+                    <Label style={labelStyle}>Customer Phone</Label>
                     <Input
                       data-ocid="form.input"
                       value={form.customerPhone}
@@ -795,12 +1047,30 @@ export default function InvoiceFormPage() {
                 className="rounded-xl p-6"
                 style={sectionStyle}
               >
-                <h2
-                  className="font-semibold text-base mb-5"
-                  style={{ color: "oklch(0.726 0.153 82)" }}
-                >
-                  Items
-                </h2>
+                <div className="flex items-center justify-between mb-5">
+                  <h2
+                    className="font-semibold text-base"
+                    style={{ color: "oklch(0.726 0.153 82)" }}
+                  >
+                    Items
+                  </h2>
+                  <Button
+                    type="button"
+                    data-ocid="items.open_modal_button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSavedProductsDialogOpen(true)}
+                    className="gap-1.5 text-xs h-8"
+                    style={{
+                      background: "transparent",
+                      border: "1px solid oklch(0.228 0.054 240)",
+                      color: "oklch(0.671 0.038 233)",
+                    }}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    Load Product
+                  </Button>
+                </div>
 
                 {/* Table header */}
                 <div
@@ -809,7 +1079,9 @@ export default function InvoiceFormPage() {
                 >
                   <span className="col-span-5">Item Name</span>
                   <span className="col-span-2 text-right">Qty</span>
-                  <span className="col-span-3 text-right">Rate (₹)</span>
+                  <span className="col-span-3 text-right">
+                    Rate ({form.currency === "USD" ? "$" : "₹"})
+                  </span>
                   <span className="col-span-2 text-right">Amount</span>
                 </div>
 
@@ -878,7 +1150,21 @@ export default function InvoiceFormPage() {
                           >
                             {formatCurrency(rowTotal)}
                           </div>
-                          <div className="col-span-1 flex justify-end">
+                          <div className="col-span-1 flex justify-end gap-1">
+                            <button
+                              type="button"
+                              data-ocid={`items.save_button.${index + 1}`}
+                              onClick={() => handleSaveProduct(item)}
+                              title="Save product to library"
+                              className="p-1.5 rounded-md transition-all hover:opacity-80"
+                              style={{
+                                background: "oklch(0.726 0.153 82 / 0.1)",
+                                color: "oklch(0.726 0.153 82)",
+                                border: "1px solid oklch(0.726 0.153 82 / 0.3)",
+                              }}
+                            >
+                              <Bookmark className="w-3.5 h-3.5" />
+                            </button>
                             {items.length > 1 && (
                               <button
                                 type="button"
@@ -1200,6 +1486,26 @@ export default function InvoiceFormPage() {
                       </span>
                     </div>
                   )}
+                  {form.gstEnabled && gstAmount > 0 && (
+                    <>
+                      <div className="flex justify-between">
+                        <span style={{ color: "oklch(0.671 0.038 233)" }}>
+                          CGST ({gstRateNum / 2}%)
+                        </span>
+                        <span style={{ color: "oklch(0.932 0.016 237)" }}>
+                          +{formatCurrency(cgstAmount)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span style={{ color: "oklch(0.671 0.038 233)" }}>
+                          SGST ({gstRateNum / 2}%)
+                        </span>
+                        <span style={{ color: "oklch(0.932 0.016 237)" }}>
+                          +{formatCurrency(sgstAmount)}
+                        </span>
+                      </div>
+                    </>
+                  )}
                   <div
                     className="my-3"
                     style={{ borderTop: "1px solid oklch(0.228 0.054 240)" }}
@@ -1358,6 +1664,163 @@ export default function InvoiceFormPage() {
               }}
             >
               Upgrade to Premium
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Saved Products Library Dialog */}
+      <Dialog
+        open={savedProductsDialogOpen}
+        onOpenChange={setSavedProductsDialogOpen}
+      >
+        <DialogContent
+          data-ocid="saved_products.dialog"
+          style={{
+            background: "oklch(0.179 0.052 242)",
+            border: "1px solid oklch(0.228 0.054 240)",
+            color: "oklch(0.932 0.016 237)",
+            maxWidth: "560px",
+            width: "100%",
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle style={{ color: "oklch(0.726 0.153 82)" }}>
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-5 h-5" />
+                Saved Products
+              </div>
+            </DialogTitle>
+            <DialogDescription style={{ color: "oklch(0.671 0.038 233)" }}>
+              Click "Use" to add a product as a new line item.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="mt-2 space-y-2 max-h-80 overflow-y-auto pr-1">
+            {savedProducts.length === 0 ? (
+              <div
+                data-ocid="saved_products.empty_state"
+                className="rounded-lg p-8 text-center"
+                style={{
+                  background: "oklch(0.149 0.042 245)",
+                  border: "1px dashed oklch(0.228 0.054 240)",
+                }}
+              >
+                <Bookmark
+                  className="w-8 h-8 mx-auto mb-3"
+                  style={{ color: "oklch(0.671 0.038 233)" }}
+                />
+                <p
+                  className="text-sm"
+                  style={{ color: "oklch(0.671 0.038 233)" }}
+                >
+                  No saved products yet.
+                </p>
+                <p
+                  className="text-xs mt-1"
+                  style={{ color: "oklch(0.671 0.038 233 / 0.7)" }}
+                >
+                  Save a product from any line item using the{" "}
+                  <Bookmark className="w-3 h-3 inline" /> bookmark icon.
+                </p>
+              </div>
+            ) : (
+              savedProducts.map((product, index) => (
+                <div
+                  key={product.id}
+                  data-ocid={`saved_products.item.${index + 1}`}
+                  className="flex items-center justify-between rounded-lg p-3 gap-3"
+                  style={{
+                    background: "oklch(0.149 0.042 245)",
+                    border: "1px solid oklch(0.228 0.054 240)",
+                  }}
+                >
+                  <div className="flex-1 min-w-0">
+                    <p
+                      className="text-sm font-semibold truncate"
+                      style={{ color: "oklch(0.932 0.016 237)" }}
+                    >
+                      {product.name}
+                    </p>
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      {product.variant && (
+                        <span
+                          className="text-xs"
+                          style={{ color: "oklch(0.671 0.038 233)" }}
+                        >
+                          {product.variant}
+                        </span>
+                      )}
+                      {product.variant && product.edition && (
+                        <span style={{ color: "oklch(0.671 0.038 233)" }}>
+                          ·
+                        </span>
+                      )}
+                      {product.edition && (
+                        <span
+                          className="text-xs"
+                          style={{ color: "oklch(0.671 0.038 233)" }}
+                        >
+                          {product.edition}
+                        </span>
+                      )}
+                      {product.pricePerUnit && (
+                        <span
+                          className="text-xs font-mono ml-auto"
+                          style={{ color: "oklch(0.726 0.153 82)" }}
+                        >
+                          ₹{product.pricePerUnit}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      data-ocid={`saved_products.primary_button.${index + 1}`}
+                      onClick={() => handleUseProduct(product)}
+                      className="h-7 px-3 text-xs font-semibold"
+                      style={{
+                        background: "oklch(0.726 0.153 82)",
+                        color: "oklch(0.108 0.031 247)",
+                        border: "none",
+                      }}
+                    >
+                      Use
+                    </Button>
+                    <button
+                      type="button"
+                      data-ocid={`saved_products.delete_button.${index + 1}`}
+                      onClick={() => handleDeleteSavedProduct(product.id)}
+                      className="p-1.5 rounded-md transition-all hover:opacity-80"
+                      style={{
+                        background: "oklch(0.577 0.245 27.325 / 0.1)",
+                        color: "oklch(0.85 0.1 27)",
+                        border: "1px solid oklch(0.577 0.245 27.325 / 0.2)",
+                      }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="flex justify-end mt-4">
+            <Button
+              type="button"
+              data-ocid="saved_products.close_button"
+              variant="outline"
+              onClick={() => setSavedProductsDialogOpen(false)}
+              style={{
+                background: "transparent",
+                border: "1px solid oklch(0.228 0.054 240)",
+                color: "oklch(0.932 0.016 237)",
+              }}
+            >
+              Close
             </Button>
           </div>
         </DialogContent>

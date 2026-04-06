@@ -78,7 +78,7 @@ export default function LoginPage() {
               />
             </div>
             <img
-              src="/assets/generated/mystoryova-logo-transparent.dim_400x160.png"
+              src="/assets/generated/mystoryova-logo-transparent-transparent.dim_400x160.png"
               alt="Mystoryova"
               className="h-14 w-auto mb-1"
             />

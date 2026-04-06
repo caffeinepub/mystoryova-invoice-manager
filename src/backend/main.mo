@@ -1,7 +1,7 @@
 import Map "mo:core/Map";
 import Runtime "mo:core/Runtime";
 
-actor {
+persistent actor {
   type Item = {
     name : Text;
     quantity : Nat;

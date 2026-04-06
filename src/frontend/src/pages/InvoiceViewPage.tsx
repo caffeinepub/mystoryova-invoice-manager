@@ -18,6 +18,8 @@ function decodePaymentId(raw: string): {
   shipTo: string;
   invoiceDate: string;
   orderId: string;
+  gstRate: number;
+  currency: string;
 } {
   try {
     const parsed = JSON.parse(raw);
@@ -28,6 +30,8 @@ function decodePaymentId(raw: string): {
         shipTo: parsed.shipTo || "",
         invoiceDate: parsed.date || "",
         orderId: parsed.orderId || "",
+        gstRate: typeof parsed.gst === "number" ? parsed.gst : 0,
+        currency: typeof parsed.curr === "string" ? parsed.curr : "INR",
       };
     }
   } catch {
@@ -39,6 +43,8 @@ function decodePaymentId(raw: string): {
     shipTo: "",
     invoiceDate: "",
     orderId: "",
+    gstRate: 0,
+    currency: "INR",
   };
 }
 
@@ -60,9 +66,6 @@ export default function InvoiceViewPage() {
   const { id } = useParams({ from: "/invoices/$id" });
   const { data: invoice, isLoading } = useInvoice(BigInt(id));
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
-
-  const formatCurrency = (n: number) =>
-    `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const formatDate = (dateStr: string) => {
     try {
@@ -115,6 +118,11 @@ export default function InvoiceViewPage() {
 
   const shippingAmount = invoice.cgst || 0;
   const decoded = decodePaymentId(invoice.paymentId);
+  const currency = decoded.currency || "INR";
+  const formatCurrency = (n: number) =>
+    currency === "USD"
+      ? `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const billToAddress = decoded.billTo;
   const shipToAddress = decoded.shipTo;
   const actualPaymentId = decoded.paymentId;
@@ -230,7 +238,7 @@ export default function InvoiceViewPage() {
           >
             <div className="flex items-start gap-5">
               <img
-                src="/assets/generated/mystoryova-logo-transparent.dim_400x160.png"
+                src="/assets/generated/mystoryova-logo-transparent-transparent.dim_400x160.png"
                 alt="Mystoryova Logo"
                 className="h-16 w-auto flex-shrink-0 object-contain"
               />
@@ -557,6 +565,35 @@ export default function InvoiceViewPage() {
                     </span>
                   </div>
                 )}
+                {(invoice.gstRate > 0 || decoded.gstRate > 0) &&
+                  (invoice.igst > 0 || invoice.sgst > 0) && (
+                    <>
+                      <div className="flex justify-between text-sm">
+                        <span style={{ color: "oklch(0.671 0.038 233)" }}>
+                          CGST (
+                          {(invoice.gstRate > 0
+                            ? invoice.gstRate
+                            : decoded.gstRate) / 2}
+                          %)
+                        </span>
+                        <span style={{ color: "oklch(0.932 0.016 237)" }}>
+                          +{formatCurrency(invoice.igst)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span style={{ color: "oklch(0.671 0.038 233)" }}>
+                          SGST (
+                          {(invoice.gstRate > 0
+                            ? invoice.gstRate
+                            : decoded.gstRate) / 2}
+                          %)
+                        </span>
+                        <span style={{ color: "oklch(0.932 0.016 237)" }}>
+                          +{formatCurrency(invoice.sgst)}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 {/* Grand Total Box */}
                 <div
                   className="flex justify-between items-center rounded-xl p-4 mt-3"
@@ -578,12 +615,14 @@ export default function InvoiceViewPage() {
                     {formatCurrency(invoice.grandTotal)}
                   </span>
                 </div>
-                <p
-                  className="text-xs mt-2 text-right"
-                  style={{ color: "oklch(0.671 0.038 233)" }}
-                >
-                  GST not applicable
-                </p>
+                {!(invoice.gstRate > 0 || decoded.gstRate > 0) && (
+                  <p
+                    className="text-xs mt-2 text-right"
+                    style={{ color: "oklch(0.671 0.038 233)" }}
+                  >
+                    GST not applicable
+                  </p>
+                )}
               </div>
             </div>
 

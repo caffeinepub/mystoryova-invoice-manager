@@ -163,7 +163,7 @@ export default function DashboardPage() {
         >
           <div className="flex items-center gap-3">
             <img
-              src="/assets/generated/mystoryova-logo-transparent.dim_400x160.png"
+              src="/assets/generated/mystoryova-logo-transparent-transparent.dim_400x160.png"
               alt="Mystoryova"
               className="h-10 w-auto"
             />
